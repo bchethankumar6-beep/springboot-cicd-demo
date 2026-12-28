@@ -5,83 +5,91 @@ pipeline {
     environment {
         MAVEN = 'C:\\Program Files\\Apache\\apache-maven-3.10.1\\bin\\mvn.cmd'
         DOCKER = 'C:\\Users\\ADMIN\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\docker.exe'
-        KUBECTL = 'C:\\Users\\ADMIN\\AppData\\Local\\Programs\\DockerDesktop\\resources\\bin\\kubectl.exe'
-        KUBECONFIG = 'C:\\Windows\\System32\\config\\systemprofile\\.kube\\config'
-        IMAGE_NAME = 'springboot-cicd-demo'
+
+        BACKEND_IMAGE = 'springboot-cicd-demo-backend'
+        FRONTEND_IMAGE = 'springboot-cicd-demo-frontend'
+
+        DOCKERHUB_USER = 'chethan123444'
     }
 
     stages {
+
         stage('Checkout') {
             steps {
                 checkout scm
             }
         }
 
-        stage('Build and Test') {
+        stage('Build and Test Backend') {
             steps {
                 bat "\"${MAVEN}\" -B clean verify"
             }
         }
 
-        stage('Build Docker Image') {
+        stage('Build Frontend and Backend Docker Images') {
             steps {
-                bat "\"${DOCKER}\" build -t ${IMAGE_NAME}:${BUILD_NUMBER} ."
+                bat '''
+                    "%DOCKER%" compose build
+                    if errorlevel 1 exit /b 1
+                '''
             }
         }
 
-        stage('Validate Docker Image') {
+        stage('Tag Docker Images') {
             steps {
-                bat "\"${DOCKER}\" image inspect ${IMAGE_NAME}:${BUILD_NUMBER}"
+                bat '''
+                    "%DOCKER%" tag "%BACKEND_IMAGE%:latest" "%DOCKERHUB_USER%/%BACKEND_IMAGE%:%BUILD_NUMBER%"
+                    if errorlevel 1 exit /b 1
+
+                    "%DOCKER%" tag "%FRONTEND_IMAGE%:latest" "%DOCKERHUB_USER%/%FRONTEND_IMAGE%:%BUILD_NUMBER%"
+                    if errorlevel 1 exit /b 1
+                '''
             }
         }
 
-       stage('Push to Docker Hub') {
-    steps {
-        withCredentials([string(
-            credentialsId: 'dockerhub-token-secret',
-            variable: 'DOCKERHUB_TOKEN'
-        )]) {
-            bat '''
-                powershell.exe -NoProfile -NonInteractive -Command "$token = $env:DOCKERHUB_TOKEN.Trim(); $token | & $env:DOCKER login -u 'chethan123444' --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
-                if errorlevel 1 exit /b 1
+        stage('Validate Docker Images') {
+            steps {
+                bat '''
+                    "%DOCKER%" image inspect "%DOCKERHUB_USER%/%BACKEND_IMAGE%:%BUILD_NUMBER%"
+                    if errorlevel 1 exit /b 1
 
-                "%DOCKER%" tag "%IMAGE_NAME%:%BUILD_NUMBER%" "chethan123444/%IMAGE_NAME%:%BUILD_NUMBER%"
-                if errorlevel 1 exit /b 1
-
-                "%DOCKER%" push "chethan123444/%IMAGE_NAME%:%BUILD_NUMBER%"
-                if errorlevel 1 exit /b 1
-
-                "%DOCKER%" logout
-            '''
+                    "%DOCKER%" image inspect "%DOCKERHUB_USER%/%FRONTEND_IMAGE%:%BUILD_NUMBER%"
+                    if errorlevel 1 exit /b 1
+                '''
+            }
         }
-    }
-}
 
-       stage('Deploy to Kubernetes') {
-    steps {
-        bat '''
-            "%KUBECTL%" set image deployment/springboot-demo springboot-cicd-demo="chethan123444/%IMAGE_NAME%:%BUILD_NUMBER%" --kubeconfig="%KUBECONFIG%"
-            if errorlevel 1 exit /b 1
+        stage('Push Both Images to Docker Hub') {
+            steps {
+                withCredentials([string(
+                    credentialsId: 'dockerhub-token-secret',
+                    variable: 'DOCKERHUB_TOKEN'
+                )]) {
+                    bat '''
+                        powershell.exe -NoProfile -NonInteractive -Command "$token = $env:DOCKERHUB_TOKEN.Trim(); $token | & $env:DOCKER login -u 'chethan123444' --password-stdin; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+                        if errorlevel 1 exit /b 1
 
-            "%KUBECTL%" rollout status deployment/springboot-demo --timeout=180s --kubeconfig="%KUBECONFIG%"
-            if errorlevel 1 exit /b 1
+                        "%DOCKER%" push "%DOCKERHUB_USER%/%BACKEND_IMAGE%:%BUILD_NUMBER%"
+                        if errorlevel 1 exit /b 1
 
-            "%KUBECTL%" get deployments --kubeconfig="%KUBECONFIG%"
-            if errorlevel 1 exit /b 1
+                        "%DOCKER%" push "%DOCKERHUB_USER%/%FRONTEND_IMAGE%:%BUILD_NUMBER%"
+                        if errorlevel 1 exit /b 1
 
-            "%KUBECTL%" get pods --kubeconfig="%KUBECONFIG%"
-            if errorlevel 1 exit /b 1
-        '''
-           }
-    }
+                        "%DOCKER%" logout
+                    '''
+                }
+            }
+        }
     }
 
     post {
         success {
-            echo 'CI/CD Pipeline completed successfully!'
+            echo 'Full-stack CI/CD pipeline completed successfully!'
         }
+
         failure {
-            echo 'CI/CD Pipeline failed. Check the console output.'
+            echo 'CI/CD pipeline failed. Check the console output.'
         }
     }
 }
+
