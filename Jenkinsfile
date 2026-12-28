@@ -27,13 +27,17 @@ pipeline {
         }
 
         stage('Build Frontend and Backend Docker Images') {
-            steps {
-                bat '''
-                    "%DOCKER%" compose build
-                    if errorlevel 1 exit /b 1
-                '''
-            }
-        }
+    steps {
+        bat '''
+            "%DOCKER%" build -t "%BACKEND_IMAGE%:latest" -f Dockerfile .
+            if errorlevel 1 exit /b 1
+
+            "%DOCKER%" build -t "%FRONTEND_IMAGE%:latest" -f frontend/Dockerfile frontend
+            if errorlevel 1 exit /b 1
+        '''
+    }
+}
+
 
         stage('Tag Docker Images') {
             steps {
